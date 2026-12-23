@@ -160,6 +160,7 @@ class PorteroService : AccessibilityService() {
         }
 
         sesion = Sesion(paquete, clase, red, decision)
+        Estadisticas.contar(this, decision == Decision.BLOQUEAR)
         val icono = if (decision == Decision.PERMITIR) "✅ DEJADO" else "🛡️ TAPADO"
         Registro.anotar(this, "$icono  $paquete  ·  $red ($nombre, ${tipo.texto})  ·  $motivo")
 

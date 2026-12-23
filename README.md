@@ -1,4 +1,4 @@
-# Bloqueador
+# AdPass
 
 > ⚠️ **En desarrollo.** La app todavía no está probada en móviles reales: puede fallar o no reconocer algunos anuncios. Úsala bajo tu responsabilidad.
 
@@ -18,7 +18,7 @@ La app no bloquea la descarga de anuncios: los deja cargar y actúa cuando se va
 
 1. Ve a **Releases** en este repositorio y descarga el `.apk` más reciente desde el móvil.
 2. Ábrelo e instálalo (Android pedirá permitir instalar desde esa app).
-3. Abre **Bloqueador** → «Activar Portero» → Accesibilidad → Bloqueador → activar.
+3. Abre **AdPass** → Inicio → «Activar el Portero» → Accesibilidad → AdPass → activar.
    - Si sale «ajuste restringido»: Información de la app → menú ⋮ → «Permitir ajustes restringidos».
 4. Elige el modo de cada juego.
 5. Opcional: añade el botón «Ficha» a los ajustes rápidos.

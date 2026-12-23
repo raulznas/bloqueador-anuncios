@@ -39,7 +39,7 @@ class Cortina(
             setPadding(dp(32), dp(32), dp(32), dp(32))
         }
         val titulo = TextView(servicio).apply {
-            text = "🛡️ Anuncio tapado"
+            text = "🛡️ AdPass ha tapado un anuncio"
             setTextColor(Color.WHITE)
             textSize = 24f
             gravity = Gravity.CENTER

@@ -3,10 +3,10 @@ package com.raul.bloqueador
 import android.content.Context
 import android.content.SharedPreferences
 
-enum class Modo(val titulo: String, val explicacion: String, val color: Int) {
-    SIN_TOCAR("Sin tocar", "La app funciona normal", 0xFF757575.toInt()),
-    SIN_ANUNCIOS("Sin anuncios", "Tapa y cierra todos los anuncios", 0xFFC62828.toInt()),
-    ELEGIBLES("Elegibles", "Cierra los intrusivos y deja los que tú pidas", 0xFF2E7D32.toInt());
+enum class Modo(val titulo: String, val explicacion: String) {
+    SIN_TOCAR("Sin tocar", "La app funciona normal, AdPass no hace nada."),
+    SIN_ANUNCIOS("Sin anuncios", "Tapa, silencia y cierra todos los anuncios."),
+    ELEGIBLES("Elegibles", "Cierra los intrusivos y deja ver los de recompensa que tú pidas con la ficha."),
 }
 
 object Ajustes {
@@ -27,6 +27,12 @@ object Ajustes {
         if (modo == Modo.SIN_TOCAR) e.remove("modo_$paquete") else e.putString("modo_$paquete", modo.name)
         e.apply()
     }
+
+    fun appsVigiladas(c: Context): Int = prefs(c).all.keys.count { it.startsWith("modo_") }
+
+    /** "sistema", "claro" u "oscuro". */
+    fun tema(c: Context): String = prefs(c).getString("tema", "sistema") ?: "sistema"
+    fun ponerTema(c: Context, v: String) = prefs(c).edit().putString("tema", v).apply()
 
     /** Segundos que dura la ficha una vez armada. */
     fun duracionFicha(c: Context): Int = prefs(c).getInt("duracion_ficha", 30)

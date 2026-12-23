@@ -37,21 +37,21 @@ jobs:
         run: gradle assembleRelease --stacktrace --no-daemon
 
       - name: Preparar APK
-        run: cp app/build/outputs/apk/release/app-release.apk "Bloqueador-v0.1.${{ github.run_number }}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "AdPass-v0.2.${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Bloqueador-v0.1.${{ github.run_number }}
-          path: Bloqueador-v0.1.${{ github.run_number }}.apk
+          name: AdPass-v0.2.${{ github.run_number }}
+          path: AdPass-v0.2.${{ github.run_number }}.apk
 
       - name: Publicar versión
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: Bloqueador v0.1.${{ github.run_number }}
+          tag_name: v0.2.${{ github.run_number }}
+          name: AdPass v0.2.${{ github.run_number }}
           body: |
             Versión compilada automáticamente desde el commit ${{ github.sha }}.
             ⚠️ En desarrollo: todavía sin probar a fondo.
             Si ya tienes la app, pulsa «Buscar actualizaciones» dentro de ella.
-          files: Bloqueador-v0.1.${{ github.run_number }}.apk
+          files: AdPass-v0.2.${{ github.run_number }}.apk
           make_latest: true

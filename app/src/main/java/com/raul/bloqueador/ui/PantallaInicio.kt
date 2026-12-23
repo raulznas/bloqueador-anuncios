@@ -1,0 +1,242 @@
+package com.raul.bloqueador.ui
+
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon as IconoAndroid
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.GppBad
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.raul.bloqueador.Ajustes
+import com.raul.bloqueador.Estadisticas
+import com.raul.bloqueador.FichaTile
+import com.raul.bloqueador.PorteroService
+import com.raul.bloqueador.R
+
+fun porteroActivado(c: Context): Boolean {
+    val activados = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+    return PorteroService.activo || activados.contains("${c.packageName}/")
+}
+
+@Composable
+fun PantallaInicio(irA: (Destino) -> Unit) {
+    val c = LocalContext.current
+    var activo by remember { mutableStateOf(porteroActivado(c)) }
+    var vigiladas by remember { mutableIntStateOf(Ajustes.appsVigiladas(c)) }
+    var tapadosHoy by remember { mutableIntStateOf(Estadisticas.tapadosHoy(c)) }
+    var dejadosHoy by remember { mutableIntStateOf(Estadisticas.dejadosHoy(c)) }
+    var fichaAnadida by remember { mutableStateOf(false) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        activo = porteroActivado(c)
+        vigiladas = Ajustes.appsVigiladas(c)
+        tapadosHoy = Estadisticas.tapadosHoy(c)
+        dejadosHoy = Estadisticas.dejadosHoy(c)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        TarjetaEstado(activo)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Cifra("Tapados hoy", tapadosHoy, Modifier.weight(1f))
+            Cifra("Dejados ver hoy", dejadosHoy, Modifier.weight(1f))
+            Cifra("Apps vigiladas", vigiladas, Modifier.weight(1f))
+        }
+
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Primeros pasos", style = MaterialTheme.typography.titleMedium)
+                Paso(
+                    hecho = activo,
+                    titulo = "Activa el Portero",
+                    texto = "Es lo que detecta los anuncios. Se activa en los ajustes de accesibilidad.",
+                    accion = if (!activo) "Activar" else null,
+                    alPulsar = { abrirAccesibilidad(c) },
+                )
+                Paso(
+                    hecho = vigiladas > 0,
+                    titulo = "Elige tus juegos",
+                    texto = "Pon cada juego en «Sin anuncios» o «Elegibles».",
+                    accion = "Elegir",
+                    alPulsar = { irA(Destino.APPS) },
+                )
+                Paso(
+                    hecho = fichaAnadida,
+                    titulo = "Añade el botón Ficha (opcional)",
+                    texto = "Un botón en los ajustes rápidos para pedir recompensas sin salir del juego.",
+                    accion = if (Build.VERSION.SDK_INT >= 33 && !fichaAnadida) "Añadir" else null,
+                    alPulsar = { anadirBotonFicha(c) { fichaAnadida = true } },
+                )
+                Paso(
+                    hecho = false,
+                    titulo = "Lee cómo funciona",
+                    texto = "Dos minutos para entender los modos, la cortina y la ficha.",
+                    accion = "Leer",
+                    alPulsar = { irA(Destino.GUIA) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaEstado(activo: Boolean) {
+    val c = LocalContext.current
+    val colores = if (activo) {
+        CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    } else {
+        CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
+    Card(Modifier.fillMaxWidth(), colors = colores) {
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (activo) Icons.Outlined.VerifiedUser else Icons.Outlined.GppBad,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                )
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(
+                        if (activo) "AdPass está protegiendo" else "AdPass está apagado",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (activo) "El Portero vigila los juegos que has elegido."
+                        else "Activa el Portero para que AdPass pueda actuar.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            if (!activo) {
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = { abrirAccesibilidad(c) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Activar el Portero")
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Si Android dice «ajuste restringido»: abre la información de la app, pulsa el menú ⋮ " +
+                        "y elige «Permitir ajustes restringidos». Luego vuelve a intentarlo.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = {
+                    c.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))
+                    )
+                }) { Text("Abrir información de la app") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Cifra(titulo: String, valor: Int, modifier: Modifier = Modifier) {
+    Card(
+        modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(valor.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(titulo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun Paso(hecho: Boolean, titulo: String, texto: String, accion: String?, alPulsar: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            if (hecho) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
+            contentDescription = null,
+            tint = if (hecho) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(titulo, style = MaterialTheme.typography.bodyLarge)
+            Text(texto, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (accion != null) {
+            Spacer(Modifier.width(8.dp))
+            if (hecho) {
+                OutlinedButton(onClick = alPulsar) { Text(accion) }
+            } else {
+                FilledTonalButton(onClick = alPulsar) { Text(accion) }
+            }
+        }
+    }
+}
+
+fun abrirAccesibilidad(c: Context) {
+    c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+}
+
+private fun anadirBotonFicha(c: Context, alTerminar: () -> Unit) {
+    if (Build.VERSION.SDK_INT < 33) return
+    val sbm = c.getSystemService(StatusBarManager::class.java) ?: return
+    sbm.requestAddTileService(
+        ComponentName(c, FichaTile::class.java),
+        c.getString(R.string.ficha_label),
+        IconoAndroid.createWithResource(c, R.drawable.ic_regalo),
+        c.mainExecutor,
+    ) { resultado ->
+        if (resultado == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+            resultado == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+        ) {
+            alTerminar()
+        }
+    }
+}
