@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bloqueador</string>
+    <string name="ficha_label">Ficha</string>
+    <string name="portero_desc">El Portero detecta cuándo un juego abre la pantalla de un anuncio y, según el modo que hayas elegido para ese juego, lo deja ver o lo tapa y lo cierra. No lee ni guarda nada de lo que escribes y no se conecta a internet.</string>
+</resources>
