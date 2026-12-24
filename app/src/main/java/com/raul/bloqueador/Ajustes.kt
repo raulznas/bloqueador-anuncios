@@ -6,7 +6,7 @@ import android.content.SharedPreferences
 enum class Modo(val titulo: String, val explicacion: String) {
     SIN_TOCAR("Sin tocar", "La app funciona normal, AdPass no hace nada."),
     SIN_ANUNCIOS("Sin anuncios", "Tapa, silencia y cierra todos los anuncios."),
-    ELEGIBLES("Elegibles", "Cierra los intrusivos y deja ver los de recompensa que tú pidas con la ficha."),
+    ELEGIBLES("Elegibles", "Reconoce cada anuncio: cierra los intrusivos y deja ver los de recompensa."),
 }
 
 object Ajustes {
@@ -43,8 +43,20 @@ object Ajustes {
     fun ponerAutoRecompensa(c: Context, v: Boolean) = prefs(c).edit().putBoolean("auto_recompensa", v).apply()
 
     /** Mostrar la burbuja flotante en los juegos en modo Elegibles. */
-    fun burbuja(c: Context): Boolean = prefs(c).getBoolean("burbuja", true)
+    fun burbuja(c: Context): Boolean = prefs(c).getBoolean("burbuja", false)
     fun ponerBurbuja(c: Context, v: Boolean) = prefs(c).edit().putBoolean("burbuja", v).apply()
+
+    /** Doble pulsación de una tecla de volumen = ficha (solo en juegos en modo Elegibles). */
+    fun volumenFicha(c: Context): Boolean = prefs(c).getBoolean("volumen_ficha", true)
+    fun ponerVolumenFicha(c: Context, v: Boolean) = prefs(c).edit().putBoolean("volumen_ficha", v).apply()
+
+    /** Si el reconocimiento no lo tiene claro: true = dejarlo ver, false = cerrarlo. */
+    fun dudaDejar(c: Context): Boolean = prefs(c).getBoolean("duda_dejar", true)
+    fun ponerDudaDejar(c: Context, v: Boolean) = prefs(c).edit().putBoolean("duda_dejar", v).apply()
+
+    /** Preguntar "¿era de recompensa?" después de los anuncios dudosos. */
+    fun preguntar(c: Context): Boolean = prefs(c).getBoolean("preguntar", true)
+    fun ponerPreguntar(c: Context, v: Boolean) = prefs(c).edit().putBoolean("preguntar", v).apply()
 
     /** Silenciar el sonido mientras la cortina tapa un anuncio. */
     fun silenciar(c: Context): Boolean = prefs(c).getBoolean("silenciar", true)

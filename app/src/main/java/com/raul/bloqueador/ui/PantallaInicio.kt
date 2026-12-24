@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.GppBad
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.raul.bloqueador.Ajustes
+import com.raul.bloqueador.Aprendizaje
 import com.raul.bloqueador.Estadisticas
 import com.raul.bloqueador.FichaTile
 import com.raul.bloqueador.PorteroService
@@ -67,12 +70,14 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
     var tapadosHoy by remember { mutableIntStateOf(Estadisticas.tapadosHoy(c)) }
     var dejadosHoy by remember { mutableIntStateOf(Estadisticas.dejadosHoy(c)) }
     var fichaAnadida by remember { mutableStateOf(false) }
+    var aprendido by remember { mutableStateOf(Aprendizaje.ejemplosPorJuego(c)) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         activo = porteroActivado(c)
         vigiladas = Ajustes.appsVigiladas(c)
         tapadosHoy = Estadisticas.tapadosHoy(c)
         dejadosHoy = Estadisticas.dejadosHoy(c)
+        aprendido = Aprendizaje.ejemplosPorJuego(c)
     }
 
     Column(
@@ -89,6 +94,8 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
             Cifra("Dejados ver hoy", dejadosHoy, Modifier.weight(1f))
             Cifra("Apps vigiladas", vigiladas, Modifier.weight(1f))
         }
+
+        TarjetaAprendizaje(aprendido)
 
         ElevatedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -110,7 +117,7 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
                 Paso(
                     hecho = fichaAnadida,
                     titulo = "Añade el botón Ficha (opcional)",
-                    texto = "Un botón en los ajustes rápidos para pedir recompensas sin salir del juego.",
+                    texto = "Para cuando AdPass aún no conoce un juego. También puedes pulsar dos veces una tecla de volumen.",
                     accion = if (Build.VERSION.SDK_INT >= 33 && !fichaAnadida) "Añadir" else null,
                     alPulsar = { anadirBotonFicha(c) { fichaAnadida = true } },
                 )
@@ -178,6 +185,51 @@ private fun TarjetaEstado(activo: Boolean) {
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))
                     )
                 }) { Text("Abrir información de la app") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaAprendizaje(aprendido: Map<String, Int>) {
+    val c = LocalContext.current
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Text("Aprendizaje", style = MaterialTheme.typography.titleMedium)
+            }
+            if (aprendido.isEmpty()) {
+                Text(
+                    "AdPass aprende de cada anuncio de tus juegos en modo «Elegibles». Al principio, si duda, " +
+                        "te deja ver el anuncio y te pregunta si era de recompensa. Con unas cuantas partidas ya decide solo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                aprendido.entries.sortedByDescending { it.value }.take(6).forEach { (paquete, n) ->
+                    val listo = n >= Aprendizaje.EJEMPLOS_SUFICIENTES
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(nombreApp(c, paquete), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Text(
+                                if (listo) "Ya decide solo" else "Aprendiendo",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (listo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (n.toFloat() / Aprendizaje.EJEMPLOS_SUFICIENTES).coerceAtMost(1f) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        )
+                        Text(
+                            "$n ${if (n == 1) "ejemplo" else "ejemplos"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

@@ -1,20 +1,28 @@
 package com.raul.bloqueador
 
+import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.Toast
+import kotlin.math.roundToInt
 
 /**
  * El Portero: vigila qué pantalla abre cada app. Si un juego abre la pantalla
  * de un anuncio, decide según el modo de ese juego:
  *  - Sin tocar: nada.
  *  - Sin anuncios: cortina + cerrar.
- *  - Elegibles: si hay ficha (o parece de recompensa) se deja ver; si no, cortina + cerrar.
+ *  - Elegibles: si hay ficha, se deja ver. Si no, lo tapa 1–2 s mientras lo
+ *    analiza (textos, si tocaste antes, lo aprendido de ese juego) y decide.
  *
  * Nunca cierra el juego: solo pulsa la X del anuncio o "atrás" mientras
  * la pantalla de delante sigue siendo la del anuncio.
@@ -29,17 +37,30 @@ class PorteroService : AccessibilityService() {
         private const val PASO_MS = 700L
         private const val MAX_INTENTOS = 70        // ≈ 50 segundos
         private const val MAX_ATRAS = 12
+        private const val MUESTRA_MS = 350L
+        private const val MUESTRAS = 6             // ≈ 2 segundos de análisis
+        private const val TOQUE_RECIENTE_MS = 3000L
     }
 
-    private enum class Decision { PERMITIR, BLOQUEAR }
+    private enum class Decision { ANALIZANDO, PERMITIR, BLOQUEAR }
 
     private class Sesion(
         val paquete: String,
         val clase: String,
         val red: String,
+        val modo: Modo,
         var decision: Decision,
+        var motivo: String,
         val inicio: Long = SystemClock.elapsedRealtime(),
     ) {
+        val rasgos = LinkedHashSet<String>()
+        var probabilidad = 0.5
+        var dudosa = false
+        var muestras = 0
+        var huellaId = 0L
+        var guardada = false
+        var etiquetaPendiente: Aprendizaje.Etiqueta? = null
+        var pendienteExplicita = false
         var intentos = 0
         var atras = 0
         var ventanaAnuncio: Int = -1
@@ -48,6 +69,8 @@ class PorteroService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var cortina: Cortina
     private lateinit var burbuja: Burbuja
+    private lateinit var detector: DetectorToques
+    private lateinit var pregunta: Pregunta
     private var audio: AudioManager? = null
     private var silenciado = false
 
@@ -55,13 +78,29 @@ class PorteroService : AccessibilityService() {
     private var claseDelante: String = ""
     private var sesion: Sesion? = null
     private val clasesVistas = HashSet<String>()
+    private val ultimoAnuncio = HashMap<String, Long>()
+
+    // ---------- Ciclo de vida ----------
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         activo = true
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
-        cortina = Cortina(this) { dejarVerAMano() }
+        cortina = Cortina(this, alDejarVer = { dejarVerAMano() }, alCerrarYa = { cerrarYa() })
         burbuja = Burbuja(this)
+        detector = DetectorToques(this)
+        pregunta = Pregunta(this)
+        try {
+            accessibilityButtonController.registerAccessibilityButtonCallback(
+                object : AccessibilityButtonController.AccessibilityButtonCallback() {
+                    override fun onClicked(controller: AccessibilityButtonController) {
+                        Ficha.alternar(this@PorteroService)
+                        avisarFicha()
+                    }
+                }
+            )
+        } catch (_: Exception) {
+        }
         Registro.anotar(this, "Portero activado")
     }
 
@@ -72,9 +111,13 @@ class PorteroService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         if (::cortina.isInitialized) cortina.ocultar()
         if (::burbuja.isInitialized) burbuja.destruir()
+        if (::detector.isInitialized) detector.quitar()
+        if (::pregunta.isInitialized) pregunta.quitar()
         quitarSilencio()
         super.onDestroy()
     }
+
+    // ---------- Eventos de pantalla ----------
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (e == null || e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -88,10 +131,9 @@ class PorteroService : AccessibilityService() {
         paqueteDelante = paquete
         claseDelante = clase
         val modo = Ajustes.modo(this, paquete)
-
         val esAnuncio = AnunciosConocidos.esAnuncio(clase)
 
-        // Apuntamos las pantallas nuevas de los juegos vigilados: sirve para ampliar la lista.
+        // Apuntamos pantallas nuevas que parecen anuncios pero no reconocemos.
         if (modo != Modo.SIN_TOCAR && clase.isNotEmpty() && clasesVistas.add("$paquete/$clase")) {
             if (!esAnuncio && pareceAnuncioDesconocido(clase)) {
                 Registro.anotar(this, "❔ $paquete abrió $clase (¿anuncio no reconocido?)")
@@ -103,13 +145,18 @@ class PorteroService : AccessibilityService() {
         } else {
             val s = sesion
             if (s != null && (s.paquete != paquete || esPantallaNormal(clase))) {
-                terminarSesion("volvió al juego")
+                terminarSesion()
             }
-            burbuja.mostrar(modo == Modo.ELEGIBLES)
+            mostrarAyudas(modo)
         }
     }
 
-    /** Pantallas que claramente no son el anuncio (no las ventanitas genéricas). */
+    private fun mostrarAyudas(modo: Modo) {
+        val elegibles = modo == Modo.ELEGIBLES
+        burbuja.mostrar(elegibles)
+        detector.activar(elegibles)
+    }
+
     private fun esPantallaNormal(clase: String): Boolean =
         clase.isNotEmpty() && !clase.startsWith("android.")
 
@@ -119,9 +166,10 @@ class PorteroService : AccessibilityService() {
             c.contains("reward") || c.contains("fullscreen")) && !c.startsWith("android.")
     }
 
+    // ---------- Un anuncio se abre ----------
+
     private fun alAbrirseAnuncio(paquete: String, clase: String, modo: Modo) {
         val red = AnunciosConocidos.red(clase) ?: "desconocida"
-        val nombre = AnunciosConocidos.nombreCorto(clase)
 
         // Segunda pantalla del mismo anuncio (p. ej. la tarjeta final): misma decisión.
         val actual = sesion
@@ -134,41 +182,177 @@ class PorteroService : AccessibilityService() {
                 }
                 return
             }
-            // Sesión antigua que no se cerró bien: la damos por terminada.
-            terminarSesion("nuevo anuncio")
+            terminarSesion()
         }
 
         burbuja.quitar()
+        pregunta.quitar()
+        if (modo == Modo.SIN_TOCAR) return
 
-        if (modo == Modo.SIN_TOCAR) {
-            return
+        val ahora = SystemClock.elapsedRealtime()
+        val msToque = detector.msDesdeUltimoToque()
+        val anterior = ultimoAnuncio[paquete]?.let { ahora - it }
+        ultimoAnuncio[paquete] = ahora
+
+        val s = Sesion(paquete, clase, red, modo, Decision.ANALIZANDO, "")
+        s.rasgos.add("red:$red")
+        s.rasgos.add("clase:${AnunciosConocidos.nombreCorto(clase)}")
+        when (AnunciosConocidos.tipoPorNombre(clase)) {
+            AnunciosConocidos.Tipo.RECOMPENSA -> s.rasgos.add("nombre:recompensa")
+            AnunciosConocidos.Tipo.INTRUSIVO -> s.rasgos.add("nombre:intrusivo")
+            AnunciosConocidos.Tipo.DESCONOCIDO -> {}
         }
+        s.rasgos.add(if (msToque != null && msToque < TOQUE_RECIENTE_MS) "toque:si" else "toque:no")
+        s.rasgos.add(Aprendizaje.rasgoTiempoAnterior(anterior))
+        sesion = s
 
-        val tipo = AnunciosConocidos.tipoPorNombre(clase)
-        val (decision, motivo) = when (modo) {
-            Modo.SIN_ANUNCIOS -> Decision.BLOQUEAR to "modo sin anuncios"
-            Modo.ELEGIBLES -> when {
-                Ficha.activa() -> {
-                    Ficha.gastar(this)
-                    Decision.PERMITIR to "tenías ficha"
-                }
-                Ajustes.autoRecompensa(this) && tipo == AnunciosConocidos.Tipo.RECOMPENSA ->
-                    Decision.PERMITIR to "parece de recompensa"
-                else -> Decision.BLOQUEAR to "sin ficha"
+        when {
+            modo == Modo.SIN_ANUNCIOS -> {
+                s.decision = Decision.BLOQUEAR
+                s.motivo = "modo sin anuncios"
+                Estadisticas.contar(this, tapado = true)
+                anotar(s)
+                cortina.mostrar(red, analizando = false)
+                silenciar()
+                empezarCierre()
+                return
             }
-            Modo.SIN_TOCAR -> Decision.PERMITIR to "sin tocar"
+            Ficha.activa() -> {
+                Ficha.gastar(this)
+                s.decision = Decision.PERMITIR
+                s.motivo = "tenías ficha"
+                s.etiquetaPendiente = Aprendizaje.Etiqueta.RECOMPENSA
+                s.pendienteExplicita = true
+                Estadisticas.contar(this, tapado = false)
+                anotar(s)
+            }
+            else -> {
+                s.decision = Decision.ANALIZANDO
+                cortina.mostrar(red, analizando = true)
+                silenciar()
+            }
+        }
+        // En Elegibles siempre muestreamos: para decidir o, con ficha, para aprender.
+        handler.removeCallbacks(pasoMuestreo)
+        handler.postDelayed(pasoMuestreo, MUESTRA_MS)
+    }
+
+    // ---------- Análisis del anuncio ----------
+
+    private val pasoMuestreo = object : Runnable {
+        override fun run() = muestrear()
+    }
+
+    private fun muestrear() {
+        val s = sesion ?: return
+        s.muestras++
+        val ventana = ventanaDelJuego(s.paquete)
+        val raiz = ventana?.root
+        if (raiz != null) {
+            s.rasgos.addAll(Aprendizaje.rasgosDeTexto(textoDe(raiz)))
         }
 
-        sesion = Sesion(paquete, clase, red, decision)
-        Estadisticas.contar(this, decision == Decision.BLOQUEAR)
-        val icono = if (decision == Decision.PERMITIR) "✅ DEJADO" else "🛡️ TAPADO"
-        Registro.anotar(this, "$icono  $paquete  ·  $red ($nombre, ${tipo.texto})  ·  $motivo")
+        if (s.decision == Decision.ANALIZANDO) {
+            val pred = Aprendizaje.predecir(this, s.paquete, s.rasgos)
+            s.probabilidad = pred.probabilidad
+            val muySeguro = pred.probabilidad >= 0.85 || pred.probabilidad <= 0.15
+            if ((s.muestras >= 2 && muySeguro) || s.muestras >= MUESTRAS) {
+                decidir(s, pred)
+            }
+        }
 
-        if (decision == Decision.BLOQUEAR) {
-            cortina.mostrar(red)
-            silenciar()
+        if (s.muestras >= MUESTRAS) {
+            guardarHuella(s)
+        } else {
+            handler.postDelayed(pasoMuestreo, MUESTRA_MS)
+        }
+    }
+
+    private fun decidir(s: Sesion, pred: Aprendizaje.Prediccion) {
+        val pct = (pred.probabilidad * 100).roundToInt()
+        when (pred.confianza) {
+            Aprendizaje.Confianza.RECOMPENSA -> {
+                s.decision = Decision.PERMITIR
+                s.motivo = "reconocido como recompensa ($pct %)"
+            }
+            Aprendizaje.Confianza.INTRUSIVO -> {
+                s.decision = Decision.BLOQUEAR
+                s.motivo = "reconocido como intrusivo (${100 - pct} %)"
+            }
+            Aprendizaje.Confianza.DUDA -> {
+                s.dudosa = true
+                if (Ajustes.dudaDejar(this)) {
+                    s.decision = Decision.PERMITIR
+                    s.motivo = "dudoso ($pct % recompensa), se deja ver"
+                } else {
+                    s.decision = Decision.BLOQUEAR
+                    s.motivo = "dudoso ($pct % recompensa), se cierra"
+                }
+            }
+        }
+        Estadisticas.contar(this, tapado = s.decision == Decision.BLOQUEAR)
+        anotar(s)
+        if (s.decision == Decision.PERMITIR) {
+            cortina.ocultar()
+            quitarSilencio()
+        } else {
+            cortina.mostrar(s.red, analizando = false)
             empezarCierre()
         }
+    }
+
+    private fun guardarHuella(s: Sesion) {
+        if (s.guardada || s.modo != Modo.ELEGIBLES) return
+        s.guardada = true
+        s.huellaId = System.currentTimeMillis()
+        Aprendizaje.registrar(
+            this,
+            Aprendizaje.Huella(
+                id = s.huellaId,
+                paquete = s.paquete,
+                red = s.red,
+                clase = AnunciosConocidos.nombreCorto(s.clase),
+                rasgos = s.rasgos.toList(),
+                dejado = s.decision != Decision.BLOQUEAR,
+                motivo = s.motivo,
+                probabilidad = s.probabilidad,
+                etiqueta = s.etiquetaPendiente,
+                explicita = s.pendienteExplicita,
+            )
+        )
+    }
+
+    private fun etiquetar(s: Sesion, e: Aprendizaje.Etiqueta, explicita: Boolean) {
+        if (s.guardada) {
+            Aprendizaje.etiquetar(this, s.huellaId, e, explicita)
+        } else if (explicita || !s.pendienteExplicita) {
+            s.etiquetaPendiente = e
+            s.pendienteExplicita = explicita
+        }
+    }
+
+    private fun textoDe(raiz: AccessibilityNodeInfo): String {
+        val sb = StringBuilder()
+        val cola = ArrayDeque<AccessibilityNodeInfo>()
+        cola.add(raiz)
+        var revisados = 0
+        while (cola.isNotEmpty() && revisados < 800) {
+            val n = cola.removeFirst()
+            revisados++
+            n.text?.let { sb.append(it).append(' ') }
+            n.contentDescription?.let { sb.append(it).append(' ') }
+            n.viewIdResourceName?.let { sb.append(it.substringAfter(":id/").replace('_', ' ')).append(' ') }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { cola.add(it) }
+        }
+        return sb.toString()
+    }
+
+    private fun anotar(s: Sesion) {
+        val icono = if (s.decision == Decision.BLOQUEAR) "🛡️ TAPADO" else "✅ DEJADO"
+        Registro.anotar(
+            this,
+            "$icono  ${s.paquete}  ·  ${s.red} (${AnunciosConocidos.nombreCorto(s.clase)})  ·  ${s.motivo}"
+        )
     }
 
     // ---------- Cierre del anuncio ----------
@@ -189,7 +373,7 @@ class PorteroService : AccessibilityService() {
         s.intentos++
         if (s.intentos > MAX_INTENTOS) {
             Registro.anotar(this, "⚠️ No pude cerrar el anuncio de ${s.red} en ${s.paquete}")
-            cortina.ponerEstado("No he podido cerrarlo. Pulsa \"Quitar cortina\" y ciérralo tú.")
+            cortina.ponerEstado("No he podido cerrarlo. Pulsa «Quitar cortina» y ciérralo tú.")
             return
         }
 
@@ -198,27 +382,21 @@ class PorteroService : AccessibilityService() {
             handler.postDelayed(pasoCierre, PASO_MS)
             return
         }
-        // Recordamos qué ventana es la del anuncio. Si cambia, el anuncio ya se cerró.
         if (s.ventanaAnuncio == -1) {
             s.ventanaAnuncio = ventana.id
         } else if (ventana.id != s.ventanaAnuncio && !AnunciosConocidos.esAnuncio(claseDelante)) {
-            terminarSesion("ventana cambiada")
+            terminarSesion()
             return
         }
-
         if (!AnunciosConocidos.esAnuncio(claseDelante)) {
-            // Por seguridad: si lo de delante ya no es un anuncio, no tocamos nada.
-            terminarSesion("ya no está delante")
+            terminarSesion()
             return
         }
 
         val raiz = ventana.root
         val boton = if (raiz != null) buscarBotonCerrar(raiz) else null
         if (boton != null) {
-            val pulsado = pulsar(boton)
-            if (pulsado) {
-                cortina.ponerEstado("Pulsando cerrar…")
-            }
+            if (pulsar(boton)) cortina.ponerEstado("Pulsando cerrar…")
         } else if (s.intentos % 2 == 0 && s.atras < MAX_ATRAS) {
             s.atras++
             performGlobalAction(GLOBAL_ACTION_BACK)
@@ -247,9 +425,7 @@ class PorteroService : AccessibilityService() {
             val n = cola.removeFirst()
             revisados++
             if (n.isVisibleToUser && esBotonCerrar(n)) return n
-            for (i in 0 until n.childCount) {
-                n.getChild(i)?.let { cola.add(it) }
-            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { cola.add(it) }
         }
         return null
     }
@@ -278,30 +454,131 @@ class PorteroService : AccessibilityService() {
         return false
     }
 
-    private fun terminarSesion(motivo: String) {
+    // ---------- Fin del anuncio ----------
+
+    private fun terminarSesion() {
         val s = sesion ?: return
         sesion = null
         handler.removeCallbacks(pasoCierre)
+        handler.removeCallbacks(pasoMuestreo)
+
+        if (s.decision == Decision.ANALIZANDO) {
+            // Se cerró antes de decidir (lo cerraste tú o el juego).
+            s.decision = Decision.PERMITIR
+            s.motivo = "se cerró mientras se analizaba"
+        }
+        guardarHuella(s)
+
         if (s.decision == Decision.BLOQUEAR) {
             val seg = (SystemClock.elapsedRealtime() - s.inicio) / 1000.0
             Registro.anotar(this, "   ↳ cerrado en ${"%.1f".format(seg)} s")
+            // Si no dijiste nada, damos por hecho que era intrusivo (vale menos que una respuesta tuya).
+            if (s.modo == Modo.ELEGIBLES) Aprendizaje.etiquetar(this, s.huellaId, Aprendizaje.Etiqueta.INTRUSIVO, false)
         }
         cortina.ocultar()
         quitarSilencio()
+
+        if (s.modo == Modo.ELEGIBLES && s.dudosa && s.decision == Decision.PERMITIR && Ajustes.preguntar(this)) {
+            val id = s.huellaId
+            pregunta.mostrar("¿Ese anuncio era de recompensa?") { si ->
+                val e = if (si) Aprendizaje.Etiqueta.RECOMPENSA else Aprendizaje.Etiqueta.INTRUSIVO
+                Aprendizaje.etiquetar(this, id, e, true)
+                Registro.anotar(this, "   ↳ respondiste: ${e.texto.lowercase()}")
+            }
+        }
+
         val modo = paqueteDelante?.let { Ajustes.modo(this, it) } ?: Modo.SIN_TOCAR
-        burbuja.mostrar(modo == Modo.ELEGIBLES)
+        mostrarAyudas(modo)
     }
 
     /** El usuario pulsó "Dejar verlo" en la cortina. */
     private fun dejarVerAMano() {
         val s = sesion
         if (s != null) {
+            val antes = s.decision
             s.decision = Decision.PERMITIR
+            s.dudosa = false
+            etiquetar(s, Aprendizaje.Etiqueta.RECOMPENSA, true)
+            if (antes == Decision.ANALIZANDO) Estadisticas.contar(this, tapado = false)
             Registro.anotar(this, "   ↳ ✅ lo dejaste ver a mano (${s.red}, ${AnunciosConocidos.nombreCorto(s.clase)})")
         }
         handler.removeCallbacks(pasoCierre)
         cortina.ocultar()
         quitarSilencio()
+    }
+
+    /** El usuario pulsó "Cerrarlo ya" mientras se analizaba. */
+    private fun cerrarYa() {
+        val s = sesion ?: return
+        val antes = s.decision
+        s.decision = Decision.BLOQUEAR
+        s.motivo = "lo cerraste tú"
+        etiquetar(s, Aprendizaje.Etiqueta.INTRUSIVO, true)
+        if (antes == Decision.ANALIZANDO) Estadisticas.contar(this, tapado = true)
+        Registro.anotar(this, "   ↳ 🛡️ pediste cerrarlo (${s.red})")
+        cortina.mostrar(s.red, analizando = false)
+        silenciar()
+        empezarCierre()
+    }
+
+    // ---------- Ficha con el volumen ----------
+
+    private var teclaPendiente = 0
+    private var momentoPendiente = 0L
+    private val aplicarPendiente = Runnable {
+        if (teclaPendiente != 0) ajustarVolumen(teclaPendiente)
+        teclaPendiente = 0
+    }
+
+    override fun onKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN && e.keyCode != KeyEvent.KEYCODE_VOLUME_UP) return false
+        val paquete = paqueteDelante ?: return false
+        if (!Ajustes.volumenFicha(this) || sesion != null) return false
+        if (Ajustes.modo(this, paquete) != Modo.ELEGIBLES) return false
+
+        if (e.action == KeyEvent.ACTION_DOWN) {
+            if (e.repeatCount > 0) {
+                // Mantener pulsado: volumen normal.
+                handler.removeCallbacks(aplicarPendiente)
+                teclaPendiente = 0
+                ajustarVolumen(e.keyCode)
+                return true
+            }
+            val ahora = SystemClock.uptimeMillis()
+            if (teclaPendiente != 0 && ahora - momentoPendiente < 400) {
+                handler.removeCallbacks(aplicarPendiente)
+                teclaPendiente = 0
+                Ficha.armar(this)
+                avisarFicha()
+                return true
+            }
+            teclaPendiente = e.keyCode
+            momentoPendiente = ahora
+            handler.postDelayed(aplicarPendiente, 400)
+        }
+        return true
+    }
+
+    private fun ajustarVolumen(tecla: Int) {
+        val dir = if (tecla == KeyEvent.KEYCODE_VOLUME_DOWN) AudioManager.ADJUST_LOWER else AudioManager.ADJUST_RAISE
+        try {
+            audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun avisarFicha() {
+        val texto = if (Ficha.activa()) "🎁 Ficha activada: el próximo anuncio se verá (${Ficha.segundosRestantes()} s)"
+        else "Ficha desactivada"
+        Toast.makeText(this, texto, Toast.LENGTH_SHORT).show()
+        try {
+            @Suppress("DEPRECATION")
+            val v = getSystemService(VIBRATOR_SERVICE) as? Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+        } catch (_: Exception) {
+        }
     }
 
     // ---------- Sonido ----------

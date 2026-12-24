@@ -12,6 +12,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,13 +37,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.raul.bloqueador.Actualizador
 import com.raul.bloqueador.Ajustes
+import com.raul.bloqueador.Aprendizaje
 import kotlin.math.roundToInt
 
 @Composable
 fun PantallaAjustes(tema: String, alCambiarTema: (String) -> Unit, buscarActualizaciones: () -> Unit) {
     val c = LocalContext.current
     var burbuja by remember { mutableStateOf(Ajustes.burbuja(c)) }
-    var autoRecompensa by remember { mutableStateOf(Ajustes.autoRecompensa(c)) }
+    var dudaDejar by remember { mutableStateOf(Ajustes.dudaDejar(c)) }
+    var preguntar by remember { mutableStateOf(Ajustes.preguntar(c)) }
+    var volumen by remember { mutableStateOf(Ajustes.volumenFicha(c)) }
+    var confirmarBorrar by remember { mutableStateOf(false) }
     var silenciar by remember { mutableStateOf(Ajustes.silenciar(c)) }
     var duracion by remember { mutableFloatStateOf(Ajustes.duracionFicha(c).toFloat()) }
 
@@ -58,17 +66,44 @@ fun PantallaAjustes(tema: String, alCambiarTema: (String) -> Unit, buscarActuali
         }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Cabecera("Modo Elegibles")
+        Cabecera("Reconocimiento automático")
+        Interruptor(
+            titulo = "Si duda, dejar ver el anuncio",
+            texto = "Cuando AdPass no tiene claro si un anuncio es de recompensa, lo deja ver (así no pierdes un revivir). Si lo desactivas, lo cierra.",
+            activo = dudaDejar,
+        ) { dudaDejar = it; Ajustes.ponerDudaDejar(c, it) }
+        Interruptor(
+            titulo = "Preguntarme después de los dudosos",
+            texto = "Tras un anuncio dudoso sale «¿Era de recompensa? Sí / No». Cada respuesta le enseña.",
+            activo = preguntar,
+        ) { preguntar = it; Ajustes.ponerPreguntar(c, it) }
+        ListItem(
+            headlineContent = { Text("Borrar lo aprendido") },
+            supportingContent = { Text("Empieza de cero el aprendizaje de todos los juegos.") },
+            leadingContent = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
+            modifier = Modifier.clickable { confirmarBorrar = true },
+        )
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Cabecera("Ficha (plan B)")
+        Interruptor(
+            titulo = "Doble pulsación de volumen",
+            texto = "En los juegos en modo Elegibles, pulsar dos veces rápido una tecla de volumen activa la ficha. Una pulsación sola cambia el volumen normal.",
+            activo = volumen,
+        ) { volumen = it; Ajustes.ponerVolumenFicha(c, it) }
         Interruptor(
             titulo = "Burbuja de ficha",
             texto = "Muestra la burbuja 🎁 flotando en los juegos en modo Elegibles.",
             activo = burbuja,
         ) { burbuja = it; Ajustes.ponerBurbuja(c, it) }
-        Interruptor(
-            titulo = "Dejar pasar los que parecen de recompensa",
-            texto = "Si el nombre interno del anuncio indica que es de recompensa, se deja ver aunque no tengas ficha.",
-            activo = autoRecompensa,
-        ) { autoRecompensa = it; Ajustes.ponerAutoRecompensa(c, it) }
+        ListItem(
+            headlineContent = { Text("Botón o gesto de accesibilidad") },
+            supportingContent = {
+                Text("En Accesibilidad → AdPass → «Acceso directo», elige el botón flotante o el gesto de dos dedos. Al usarlo se activa la ficha.")
+            },
+            leadingContent = { Icon(Icons.Outlined.TouchApp, contentDescription = null) },
+            modifier = Modifier.clickable { abrirAccesibilidad(c) },
+        )
         ListItem(
             headlineContent = { Text("Duración de la ficha: ${duracion.roundToInt()} s") },
             supportingContent = {
@@ -108,6 +143,21 @@ fun PantallaAjustes(tema: String, alCambiarTema: (String) -> Unit, buscarActuali
             modifier = Modifier.clickable {
                 c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/raulznas/bloqueador-anuncios")))
             },
+        )
+    }
+
+    if (confirmarBorrar) {
+        AlertDialog(
+            onDismissRequest = { confirmarBorrar = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    Aprendizaje.borrarTodo(c)
+                    confirmarBorrar = false
+                }) { Text("Borrar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmarBorrar = false }) { Text("Cancelar") } },
+            title = { Text("¿Borrar lo aprendido?") },
+            text = { Text("AdPass olvidará todo lo que ha aprendido de tus juegos. No se puede deshacer.") },
         )
     }
 }

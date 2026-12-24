@@ -8,60 +8,74 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 
 /**
- * Pantalla negra que tapa el anuncio mientras el Portero lo cierra.
+ * Pantalla negra que tapa el anuncio mientras AdPass lo analiza o lo cierra.
  * Usa una capa de accesibilidad, así que no necesita el permiso de
  * "mostrar sobre otras apps".
  */
 class Cortina(
     private val servicio: AccessibilityService,
     private val alDejarVer: () -> Unit,
+    private val alCerrarYa: () -> Unit,
 ) {
     private val wm = servicio.getSystemService(AccessibilityService.WINDOW_SERVICE) as WindowManager
     private var vista: View? = null
-    private var textoEstado: TextView? = null
+    private var titulo: TextView? = null
+    private var estado: TextView? = null
+    private var botonCerrarYa: Button? = null
+    private var rueda: ProgressBar? = null
 
     private fun dp(v: Int): Int = (v * servicio.resources.displayMetrics.density).toInt()
 
     val visible: Boolean get() = vista != null
 
-    fun mostrar(red: String) {
-        if (vista != null) {
-            textoEstado?.text = "Cerrando anuncio de $red…"
-            return
-        }
+    /** analizando = true: todavía no se ha decidido si se deja ver o se cierra. */
+    fun mostrar(red: String, analizando: Boolean) {
+        if (vista == null) crear()
+        ponerModo(red, analizando)
+    }
+
+    private fun crear() {
         val caja = LinearLayout(servicio).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.BLACK)
             setPadding(dp(32), dp(32), dp(32), dp(32))
         }
-        val titulo = TextView(servicio).apply {
-            text = "🛡️ AdPass ha tapado un anuncio"
+        val r = ProgressBar(servicio).apply { isIndeterminate = true }
+        val t = TextView(servicio).apply {
             setTextColor(Color.WHITE)
-            textSize = 24f
+            textSize = 22f
             gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, 0)
         }
-        val estado = TextView(servicio).apply {
-            text = "Cerrando anuncio de $red…"
-            setTextColor(0xFFBDBDBD.toInt())
+        val e = TextView(servicio).apply {
+            setTextColor(0xFFCAC4D0.toInt())
             textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(28))
+            setPadding(0, dp(10), 0, dp(28))
         }
         val dejarVer = Button(servicio).apply {
-            text = "Dejar verlo (era de recompensa)"
+            text = "Dejar verlo (es de recompensa)"
             setOnClickListener { alDejarVer() }
         }
-        val quitar = Button(servicio).apply {
-            text = "Quitar cortina y cerrarlo yo"
+        val cerrarYa = Button(servicio).apply {
+            text = "Cerrarlo ya (es intrusivo)"
+            setOnClickListener { alCerrarYa() }
+        }
+        val quitar = Button(servicio, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Quitar cortina"
+            setTextColor(0xFFD0BCFF.toInt())
             setOnClickListener { ocultar() }
         }
-        caja.addView(titulo)
-        caja.addView(estado)
+        caja.addView(r)
+        caja.addView(t)
+        caja.addView(e)
         caja.addView(dejarVer)
+        caja.addView(cerrarYa)
         caja.addView(quitar)
 
         val params = WindowManager.LayoutParams(
@@ -76,19 +90,39 @@ class Cortina(
         try {
             wm.addView(caja, params)
             vista = caja
-            textoEstado = estado
+            titulo = t
+            estado = e
+            botonCerrarYa = cerrarYa
+            rueda = r
         } catch (_: Exception) {
         }
     }
 
+    private fun ponerModo(red: String, analizando: Boolean) {
+        if (analizando) {
+            titulo?.text = "🔎 Analizando anuncio…"
+            estado?.text = "AdPass está mirando si es de recompensa ($red)."
+            botonCerrarYa?.visibility = View.VISIBLE
+            rueda?.visibility = View.VISIBLE
+        } else {
+            titulo?.text = "🛡️ AdPass ha tapado un anuncio"
+            estado?.text = "Cerrando anuncio de $red…"
+            botonCerrarYa?.visibility = View.GONE
+            rueda?.visibility = View.GONE
+        }
+    }
+
     fun ponerEstado(texto: String) {
-        textoEstado?.text = texto
+        estado?.text = texto
     }
 
     fun ocultar() {
         val v = vista ?: return
         vista = null
-        textoEstado = null
+        titulo = null
+        estado = null
+        botonCerrarYa = null
+        rueda = null
         try {
             wm.removeView(v)
         } catch (_: Exception) {
