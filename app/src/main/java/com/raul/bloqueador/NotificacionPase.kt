@@ -18,7 +18,7 @@ import android.os.SystemClock
  * activar el pase). Al pulsarlo, el siguiente anuncio se deja ver.
  */
 object NotificacionPase {
-    private const val CANAL = "pase"
+    private const val CANAL = "pase_v2"
     private const val ID = 4242
     const val ACCION_ACTIVAR = "com.raul.bloqueador.ACTIVAR_PASE"
     const val ACCION_CANCELAR = "com.raul.bloqueador.CANCELAR_PASE"
@@ -32,19 +32,27 @@ object NotificacionPase {
     private fun crearCanal(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CANAL) != null) return
-        val canal = NotificationChannel(CANAL, "Pase de recompensa", NotificationManager.IMPORTANCE_LOW).apply {
+        nm.deleteNotificationChannel("pase")
+        // Importancia normal (sale en la lista principal y en la barra de estado) pero sin sonido ni vibración.
+        val canal = NotificationChannel(CANAL, "Pase de recompensa", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "Botón para dejar ver el próximo anuncio mientras juegas"
             setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
         }
         nm.createNotificationChannel(canal)
     }
 
     /** Muestra (o actualiza) la notificación para el juego que tienes delante. */
-    fun mostrar(c: Context, paquete: String, nombreJuego: String) {
-        if (!permitida(c)) return
+    /** Devuelve null si se mostró, o el motivo si no se pudo. */
+    fun mostrar(c: Context, paquete: String, nombreJuego: String): String? {
+        if (!permitida(c)) return "falta el permiso de notificaciones"
         juegoActual = paquete
         crearCanal(c)
-        val nm = c.getSystemService(NotificationManager::class.java) ?: return
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return "sin gestor de notificaciones"
+        if (!nm.areNotificationsEnabled()) return "las notificaciones de AdPass están desactivadas en Android"
+        val canalActual = nm.getNotificationChannel(CANAL)
+        if (canalActual != null && canalActual.importance == NotificationManager.IMPORTANCE_NONE) return "el canal «Pase de recompensa» está desactivado"
 
         val activo = Pase.activa()
         val accion = if (activo) ACCION_CANCELAR else ACCION_ACTIVAR
@@ -81,9 +89,11 @@ object NotificacionPase {
                 .setContentText("¿Vas a pedir una recompensa? Activa el pase antes de pulsar el botón.")
                 .addAction(Notification.Action.Builder(null, "🎁 Activar pase", pi).build())
         }
-        try {
+        return try {
             nm.notify(ID, b.build())
-        } catch (_: SecurityException) {
+            null
+        } catch (e: Exception) {
+            "error al mostrarla: ${e.javaClass.simpleName} ${e.message ?: ""}"
         }
     }
 

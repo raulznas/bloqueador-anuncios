@@ -146,14 +146,28 @@ class PorteroService : AccessibilityService() {
         }
     }
 
+    private var ultimoAnotado: String? = null
+
     private fun mostrarAyudas(modo: Modo) {
         val elegibles = modo == Modo.ELEGIBLES
         detector.activar(elegibles)
         val paquete = paqueteDelante
+        val nuevo = paquete != ultimoAnotado
+        if (nuevo) ultimoAnotado = paquete
         if (elegibles && paquete != null && Ajustes.metodoPase(this) == "notificacion") {
-            NotificacionPase.mostrar(this, paquete, nombreJuego(paquete))
+            val fallo = NotificacionPase.mostrar(this, paquete, nombreJuego(paquete))
+            if (nuevo) {
+                Registro.anotar(
+                    this,
+                    if (fallo == null) "▶️ ${nombreJuego(paquete)} (Elegibles) · notificación del pase mostrada"
+                    else "▶️ ${nombreJuego(paquete)} (Elegibles) · ⚠️ no pude mostrar la notificación: $fallo"
+                )
+            }
         } else {
             NotificacionPase.quitar(this)
+            if (nuevo && paquete != null && modo != Modo.SIN_TOCAR) {
+                Registro.anotar(this, "▶️ ${nombreJuego(paquete)} (${modo.titulo})")
+            }
         }
     }
 

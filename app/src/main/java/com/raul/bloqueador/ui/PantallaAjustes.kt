@@ -3,6 +3,7 @@ package com.raul.bloqueador.ui
 import android.Manifest
 import android.content.Intent
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
@@ -17,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.AlertDialog
@@ -132,6 +134,21 @@ fun PantallaAjustes(tema: String, alCambiarTema: (String) -> Unit, buscarActuali
                 leadingContent = { Icon(Icons.Outlined.NotificationsOff, contentDescription = null) },
                 modifier = Modifier.clickable {
                     if (Build.VERSION.SDK_INT >= 33) pedirPermiso.launch(Manifest.permission.POST_NOTIFICATIONS)
+                },
+            )
+        }
+        if (metodo == "notificacion" && permisoNotis) {
+            ListItem(
+                headlineContent = { Text("Probar la notificación") },
+                supportingContent = { Text("Muestra ahora la notificación del pase para comprobar que se ve.") },
+                leadingContent = { Icon(Icons.Outlined.NotificationsActive, contentDescription = null) },
+                modifier = Modifier.clickable {
+                    val fallo = NotificacionPase.mostrar(c, c.packageName, "prueba")
+                    Toast.makeText(
+                        c,
+                        if (fallo == null) "Notificación enviada: baja la cortinilla" else "No se pudo: $fallo",
+                        Toast.LENGTH_LONG,
+                    ).show()
                 },
             )
         }

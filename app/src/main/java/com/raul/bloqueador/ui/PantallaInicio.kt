@@ -61,10 +61,14 @@ fun porteroActivado(c: Context): Boolean {
     return PorteroService.activo || activados.contains("${c.packageName}/")
 }
 
+/** Activado en los ajustes de Android pero el servicio no está funcionando (p. ej. tras actualizar). */
+fun porteroAtascado(c: Context): Boolean = porteroActivado(c) && !PorteroService.activo
+
 @Composable
 fun PantallaInicio(irA: (Destino) -> Unit) {
     val c = LocalContext.current
     var activo by remember { mutableStateOf(porteroActivado(c)) }
+    var atascado by remember { mutableStateOf(porteroAtascado(c)) }
     var vigiladas by remember { mutableIntStateOf(Ajustes.appsVigiladas(c)) }
     var tapadosHoy by remember { mutableIntStateOf(Estadisticas.tapadosHoy(c)) }
     var dejadosHoy by remember { mutableIntStateOf(Estadisticas.dejadosHoy(c)) }
@@ -74,6 +78,7 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         activo = porteroActivado(c)
+        atascado = porteroAtascado(c)
         vigiladas = Ajustes.appsVigiladas(c)
         tapadosHoy = Estadisticas.tapadosHoy(c)
         dejadosHoy = Estadisticas.dejadosHoy(c)
@@ -88,7 +93,7 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        TarjetaEstado(activo)
+        TarjetaEstado(activo, atascado)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Cifra("Tapados hoy", tapadosHoy, Modifier.weight(1f))
@@ -102,10 +107,10 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Primeros pasos", style = MaterialTheme.typography.titleMedium)
                 Paso(
-                    hecho = activo,
+                    hecho = activo && !atascado,
                     titulo = "Activa el Portero",
                     texto = "Es lo que detecta los anuncios. Se activa en los ajustes de accesibilidad.",
-                    accion = if (!activo) "Activar" else null,
+                    accion = if (!activo || atascado) "Activar" else null,
                     alPulsar = { abrirAccesibilidad(c) },
                 )
                 Paso(
@@ -135,7 +140,8 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
 }
 
 @Composable
-private fun TarjetaEstado(activo: Boolean) {
+private fun TarjetaEstado(activoAjustes: Boolean, atascado: Boolean) {
+    val activo = activoAjustes && !atascado
     val c = LocalContext.current
     val colores = if (activo) {
         CardDefaults.cardColors(
@@ -159,13 +165,20 @@ private fun TarjetaEstado(activo: Boolean) {
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(
-                        if (activo) "AdPass está protegiendo" else "AdPass está apagado",
+                        when {
+                            activo -> "AdPass está protegiendo"
+                            atascado -> "El Portero no responde"
+                            else -> "AdPass está apagado"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        if (activo) "El Portero vigila los juegos que has elegido."
-                        else "Activa el Portero para que AdPass pueda actuar.",
+                        when {
+                            activo -> "El Portero vigila los juegos que has elegido."
+                            atascado -> "Está activado en Android pero no está funcionando. Suele pasar tras actualizar: desactívalo y vuelve a activarlo."
+                            else -> "Activa el Portero para que AdPass pueda actuar."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -173,7 +186,7 @@ private fun TarjetaEstado(activo: Boolean) {
             if (!activo) {
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { abrirAccesibilidad(c) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Activar el Portero")
+                    Text(if (atascado) "Abrir Accesibilidad" else "Activar el Portero")
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
