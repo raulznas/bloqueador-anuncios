@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Para poder listar las apps que se pueden abrir desde el launcher -->
@@ -48,11 +49,16 @@
             android:name=".ResultadoInstalacion"
             android:exported="false" />
 
+        <receiver
+            android:name=".ReceptorPase"
+            android:exported="false" />
+
         <service
-            android:name=".FichaTile"
+            android:name=".PaseTile"
+            android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_regalo"
-            android:label="@string/ficha_label"
+            android:label="@string/pase_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

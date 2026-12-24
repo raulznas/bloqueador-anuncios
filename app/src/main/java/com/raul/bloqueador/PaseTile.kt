@@ -6,13 +6,13 @@ import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/** Botón de ajustes rápidos para armar la ficha sin salir del juego. */
-class FichaTile : TileService() {
+/** Botón de ajustes rápidos para activar el pase sin salir del juego. */
+class PaseTile : TileService() {
     private val handler = Handler(Looper.getMainLooper())
     private val tic = object : Runnable {
         override fun run() {
             actualizar()
-            if (Ficha.activa()) handler.postDelayed(this, 1000)
+            if (Pase.activa()) handler.postDelayed(this, 1000)
         }
     }
 
@@ -20,7 +20,7 @@ class FichaTile : TileService() {
         super.onStartListening()
         actualizar()
         handler.removeCallbacks(tic)
-        if (Ficha.activa()) handler.postDelayed(tic, 1000)
+        if (Pase.activa()) handler.postDelayed(tic, 1000)
     }
 
     override fun onStopListening() {
@@ -30,23 +30,23 @@ class FichaTile : TileService() {
 
     override fun onClick() {
         super.onClick()
-        Ficha.alternar(this)
+        Pase.alternar(this)
         actualizar()
         handler.removeCallbacks(tic)
-        if (Ficha.activa()) handler.postDelayed(tic, 1000)
+        if (Pase.activa()) handler.postDelayed(tic, 1000)
     }
 
     private fun actualizar() {
         val t = qsTile ?: return
-        if (Ficha.activa()) {
+        if (Pase.activa()) {
             t.state = Tile.STATE_ACTIVE
-            t.label = "Ficha ${Ficha.segundosRestantes()} s"
+            t.label = "Pase ${Pase.segundosRestantes()} s"
         } else {
             t.state = Tile.STATE_INACTIVE
-            t.label = getString(R.string.ficha_label)
+            t.label = getString(R.string.pase_label)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            t.subtitle = if (Ficha.activa()) "El próximo anuncio se ve" else "Toca antes de pedir la recompensa"
+            t.subtitle = if (Pase.activa()) "El próximo anuncio se ve" else "Toca antes de pedir la recompensa"
         }
         t.updateTile()
     }

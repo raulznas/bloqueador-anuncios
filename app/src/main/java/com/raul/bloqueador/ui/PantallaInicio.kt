@@ -1,13 +1,13 @@
 package com.raul.bloqueador.ui
 
-import android.app.StatusBarManager
-import android.content.ComponentName
+import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Icon as IconoAndroid
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,9 +53,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.raul.bloqueador.Ajustes
 import com.raul.bloqueador.Aprendizaje
 import com.raul.bloqueador.Estadisticas
-import com.raul.bloqueador.FichaTile
+import com.raul.bloqueador.NotificacionPase
 import com.raul.bloqueador.PorteroService
-import com.raul.bloqueador.R
 
 fun porteroActivado(c: Context): Boolean {
     val activados = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
@@ -69,7 +68,8 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
     var vigiladas by remember { mutableIntStateOf(Ajustes.appsVigiladas(c)) }
     var tapadosHoy by remember { mutableIntStateOf(Estadisticas.tapadosHoy(c)) }
     var dejadosHoy by remember { mutableIntStateOf(Estadisticas.dejadosHoy(c)) }
-    var fichaAnadida by remember { mutableStateOf(false) }
+    var permisoNotis by remember { mutableStateOf(NotificacionPase.permitida(c)) }
+    val pedirPermiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permisoNotis = it }
     var aprendido by remember { mutableStateOf(Aprendizaje.ejemplosPorJuego(c)) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -78,6 +78,7 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
         tapadosHoy = Estadisticas.tapadosHoy(c)
         dejadosHoy = Estadisticas.dejadosHoy(c)
         aprendido = Aprendizaje.ejemplosPorJuego(c)
+        permisoNotis = NotificacionPase.permitida(c)
     }
 
     Column(
@@ -115,16 +116,16 @@ fun PantallaInicio(irA: (Destino) -> Unit) {
                     alPulsar = { irA(Destino.APPS) },
                 )
                 Paso(
-                    hecho = fichaAnadida,
-                    titulo = "Añade el botón Ficha (opcional)",
-                    texto = "Para cuando AdPass aún no conoce un juego. También puedes pulsar dos veces una tecla de volumen.",
-                    accion = if (Build.VERSION.SDK_INT >= 33 && !fichaAnadida) "Añadir" else null,
-                    alPulsar = { anadirBotonFicha(c) { fichaAnadida = true } },
+                    hecho = permisoNotis,
+                    titulo = "Permite las notificaciones",
+                    texto = "Para el botón «Activar pase» mientras juegas, por si AdPass aún no conoce un juego.",
+                    accion = if (!permisoNotis && Build.VERSION.SDK_INT >= 33) "Permitir" else null,
+                    alPulsar = { pedirPermiso.launch(Manifest.permission.POST_NOTIFICATIONS) },
                 )
                 Paso(
                     hecho = false,
                     titulo = "Lee cómo funciona",
-                    texto = "Dos minutos para entender los modos, la cortina y la ficha.",
+                    texto = "Dos minutos para entender los modos, el reconocimiento y el pase.",
                     accion = "Leer",
                     alPulsar = { irA(Destino.GUIA) },
                 )
@@ -274,21 +275,4 @@ private fun Paso(hecho: Boolean, titulo: String, texto: String, accion: String?,
 
 fun abrirAccesibilidad(c: Context) {
     c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-}
-
-private fun anadirBotonFicha(c: Context, alTerminar: () -> Unit) {
-    if (Build.VERSION.SDK_INT < 33) return
-    val sbm = c.getSystemService(StatusBarManager::class.java) ?: return
-    sbm.requestAddTileService(
-        ComponentName(c, FichaTile::class.java),
-        c.getString(R.string.ficha_label),
-        IconoAndroid.createWithResource(c, R.drawable.ic_regalo),
-        c.mainExecutor,
-    ) { resultado ->
-        if (resultado == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
-            resultado == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
-        ) {
-            alTerminar()
-        }
-    }
 }

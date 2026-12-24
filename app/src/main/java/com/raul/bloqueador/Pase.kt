@@ -6,10 +6,10 @@ import android.os.SystemClock
 import android.service.quicksettings.TileService
 
 /**
- * La "ficha": mientras está activa, el siguiente anuncio que aparezca se deja ver.
+ * El "pase": mientras está activa, el siguiente anuncio que aparezca se deja ver.
  * Todo vive en el mismo proceso (servicio de accesibilidad, ajuste rápido y app).
  */
-object Ficha {
+object Pase {
     @Volatile
     private var hasta = 0L
 
@@ -23,7 +23,7 @@ object Ficha {
     }
 
     fun armar(c: Context) {
-        hasta = SystemClock.elapsedRealtime() + Ajustes.duracionFicha(c) * 1000L
+        hasta = SystemClock.elapsedRealtime() + Ajustes.duracionPase(c) * 1000L
         avisar(c)
     }
 
@@ -48,7 +48,7 @@ object Ficha {
         val copia = synchronized(oyentes) { oyentes.toList() }
         copia.forEach { it() }
         try {
-            TileService.requestListeningState(c, ComponentName(c, FichaTile::class.java))
+            TileService.requestListeningState(c, ComponentName(c, PaseTile::class.java))
         } catch (_: Exception) {
         }
     }

@@ -34,21 +34,17 @@ object Ajustes {
     fun tema(c: Context): String = prefs(c).getString("tema", "sistema") ?: "sistema"
     fun ponerTema(c: Context, v: String) = prefs(c).edit().putString("tema", v).apply()
 
-    /** Segundos que dura la ficha una vez armada. */
-    fun duracionFicha(c: Context): Int = prefs(c).getInt("duracion_ficha", 30)
-    fun ponerDuracionFicha(c: Context, s: Int) = prefs(c).edit().putInt("duracion_ficha", s).apply()
+    /** Segundos que dura el pase una vez activado. */
+    fun duracionPase(c: Context): Int = prefs(c).getInt("duracion_ficha", 30)
+    fun ponerDuracionPase(c: Context, s: Int) = prefs(c).edit().putInt("duracion_ficha", s).apply()
 
-    /** Si el anuncio parece de recompensa por su nombre interno, dejarlo pasar sin ficha. */
+    /** (Antiguo) Dejar pasar por el nombre interno. Ahora lo hace el reconocimiento automático. */
     fun autoRecompensa(c: Context): Boolean = prefs(c).getBoolean("auto_recompensa", true)
     fun ponerAutoRecompensa(c: Context, v: Boolean) = prefs(c).edit().putBoolean("auto_recompensa", v).apply()
 
-    /** Mostrar la burbuja flotante en los juegos en modo Elegibles. */
-    fun burbuja(c: Context): Boolean = prefs(c).getBoolean("burbuja", false)
-    fun ponerBurbuja(c: Context, v: Boolean) = prefs(c).edit().putBoolean("burbuja", v).apply()
-
-    /** Doble pulsación de una tecla de volumen = ficha (solo en juegos en modo Elegibles). */
-    fun volumenFicha(c: Context): Boolean = prefs(c).getBoolean("volumen_ficha", true)
-    fun ponerVolumenFicha(c: Context, v: Boolean) = prefs(c).edit().putBoolean("volumen_ficha", v).apply()
+    /** Cómo se activa el pase: "notificacion", "accesibilidad" o "rapidos" (próximamente). */
+    fun metodoPase(c: Context): String = prefs(c).getString("metodo_pase", "notificacion") ?: "notificacion"
+    fun ponerMetodoPase(c: Context, v: String) = prefs(c).edit().putString("metodo_pase", v).apply()
 
     /** Si el reconocimiento no lo tiene claro: true = dejarlo ver, false = cerrarlo. */
     fun dudaDejar(c: Context): Boolean = prefs(c).getBoolean("duda_dejar", true)
@@ -62,9 +58,4 @@ object Ajustes {
     fun silenciar(c: Context): Boolean = prefs(c).getBoolean("silenciar", true)
     fun ponerSilenciar(c: Context, v: Boolean) = prefs(c).edit().putBoolean("silenciar", v).apply()
 
-    fun posicionBurbuja(c: Context): Pair<Int, Int> =
-        Pair(prefs(c).getInt("burbuja_x", 0), prefs(c).getInt("burbuja_y", 400))
-
-    fun ponerPosicionBurbuja(c: Context, x: Int, y: Int) =
-        prefs(c).edit().putInt("burbuja_x", x).putInt("burbuja_y", y).apply()
 }

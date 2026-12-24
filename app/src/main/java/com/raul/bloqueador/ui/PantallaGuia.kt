@@ -92,7 +92,7 @@ fun PantallaGuia() {
             Parrafo(
                 "Cada anuncio deja una «huella» (red, textos, si tocaste antes, tiempo desde el anterior…). AdPass sabe qué era cuando:"
             )
-            Punto("Usas la ficha o pulsas «Dejar verlo»", "→ era de recompensa.")
+            Punto("Usas el pase o pulsas «Dejar verlo»", "→ era de recompensa.")
             Punto("Pulsas «Cerrarlo ya» o respondes «No»", "→ era intrusivo.")
             Punto("Lo cierra y no dices nada", "→ lo da por intrusivo, pero cuenta menos que una respuesta tuya.")
             Parrafo(
@@ -101,13 +101,15 @@ fun PantallaGuia() {
             )
         }
 
-        Seccion(Icons.Outlined.CardGiftcard, "La ficha (plan B)") {
-            Parrafo("Sirve para decir «el próximo anuncio lo quiero ver», por si AdPass aún no conoce un juego. Formas de activarla:")
-            Punto("Doble pulsación de volumen", "Dos toques rápidos a una tecla de volumen dentro del juego. Vibra y avisa.")
-            Punto("Botón o gesto de accesibilidad", "Configúralo en Accesibilidad → AdPass → Acceso directo.")
-            Punto("Botón «Ficha» en ajustes rápidos", "Desliza desde arriba y púlsalo.")
-            Punto("Burbuja 🎁", "Desactivada de serie; se activa en Ajustes.")
-            Parrafo("Actívala justo antes de pulsar el botón de recompensa del juego.")
+        Seccion(Icons.Outlined.CardGiftcard, "El pase de recompensa (plan B)") {
+            Parrafo(
+                "El pase dice «el próximo anuncio lo quiero ver». Sirve para cuando AdPass aún no conoce un juego " +
+                    "o se equivoca. Actívalo justo antes de pulsar el botón de recompensa del juego."
+            )
+            Punto("Notificación (de serie)", "Mientras juegas a un juego en modo Elegibles, baja la cortinilla y pulsa «🎁 Activar pase».")
+            Punto("Botón de accesibilidad", "El botón flotante o gesto de Android. Se configura en Accesibilidad → AdPass → Acceso directo.")
+            Punto("Ajustes rápidos", "Próximamente.")
+            Parrafo("Se elige en Ajustes → Pase de recompensa. El pase dura unos segundos (también se cambia en Ajustes).")
         }
 
         Seccion(Icons.Outlined.Lightbulb, "Consejos") {

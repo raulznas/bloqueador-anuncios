@@ -9,7 +9,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -21,7 +20,7 @@ import kotlin.math.roundToInt
  * de un anuncio, decide según el modo de ese juego:
  *  - Sin tocar: nada.
  *  - Sin anuncios: cortina + cerrar.
- *  - Elegibles: si hay ficha, se deja ver. Si no, lo tapa 1–2 s mientras lo
+ *  - Elegibles: si hay pase activo, se deja ver. Si no, lo tapa 1–2 s mientras lo
  *    analiza (textos, si tocaste antes, lo aprendido de ese juego) y decide.
  *
  * Nunca cierra el juego: solo pulsa la X del anuncio o "atrás" mientras
@@ -32,6 +31,10 @@ class PorteroService : AccessibilityService() {
     companion object {
         @Volatile
         var activo: Boolean = false
+            private set
+
+        @Volatile
+        var instancia: PorteroService? = null
             private set
 
         private const val PASO_MS = 700L
@@ -68,7 +71,6 @@ class PorteroService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var cortina: Cortina
-    private lateinit var burbuja: Burbuja
     private lateinit var detector: DetectorToques
     private lateinit var pregunta: Pregunta
     private var audio: AudioManager? = null
@@ -87,20 +89,11 @@ class PorteroService : AccessibilityService() {
         activo = true
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
         cortina = Cortina(this, alDejarVer = { dejarVerAMano() }, alCerrarYa = { cerrarYa() })
-        burbuja = Burbuja(this)
         detector = DetectorToques(this)
         pregunta = Pregunta(this)
-        try {
-            accessibilityButtonController.registerAccessibilityButtonCallback(
-                object : AccessibilityButtonController.AccessibilityButtonCallback() {
-                    override fun onClicked(controller: AccessibilityButtonController) {
-                        Ficha.alternar(this@PorteroService)
-                        avisarFicha()
-                    }
-                }
-            )
-        } catch (_: Exception) {
-        }
+        instancia = this
+        Pase.escuchar(oyentePase)
+        aplicarMetodoPase()
         Registro.anotar(this, "Portero activado")
     }
 
@@ -108,9 +101,11 @@ class PorteroService : AccessibilityService() {
 
     override fun onDestroy() {
         activo = false
+        instancia = null
+        Pase.dejarDeEscuchar(oyentePase)
+        NotificacionPase.quitar(this)
         handler.removeCallbacksAndMessages(null)
         if (::cortina.isInitialized) cortina.ocultar()
-        if (::burbuja.isInitialized) burbuja.destruir()
         if (::detector.isInitialized) detector.quitar()
         if (::pregunta.isInitialized) pregunta.quitar()
         quitarSilencio()
@@ -153,8 +148,19 @@ class PorteroService : AccessibilityService() {
 
     private fun mostrarAyudas(modo: Modo) {
         val elegibles = modo == Modo.ELEGIBLES
-        burbuja.mostrar(elegibles)
         detector.activar(elegibles)
+        val paquete = paqueteDelante
+        if (elegibles && paquete != null && Ajustes.metodoPase(this) == "notificacion") {
+            NotificacionPase.mostrar(this, paquete, nombreJuego(paquete))
+        } else {
+            NotificacionPase.quitar(this)
+        }
+    }
+
+    private fun nombreJuego(paquete: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(paquete, 0)).toString()
+    } catch (_: Exception) {
+        paquete
     }
 
     private fun esPantallaNormal(clase: String): Boolean =
@@ -185,7 +191,6 @@ class PorteroService : AccessibilityService() {
             terminarSesion()
         }
 
-        burbuja.quitar()
         pregunta.quitar()
         if (modo == Modo.SIN_TOCAR) return
 
@@ -217,10 +222,10 @@ class PorteroService : AccessibilityService() {
                 empezarCierre()
                 return
             }
-            Ficha.activa() -> {
-                Ficha.gastar(this)
+            Pase.activa() -> {
+                Pase.gastar(this)
                 s.decision = Decision.PERMITIR
-                s.motivo = "tenías ficha"
+                s.motivo = "tenías el pase activo"
                 s.etiquetaPendiente = Aprendizaje.Etiqueta.RECOMPENSA
                 s.pendienteExplicita = true
                 Estadisticas.contar(this, tapado = false)
@@ -232,7 +237,7 @@ class PorteroService : AccessibilityService() {
                 silenciar()
             }
         }
-        // En Elegibles siempre muestreamos: para decidir o, con ficha, para aprender.
+        // En Elegibles siempre muestreamos: para decidir o, con pase, para aprender.
         handler.removeCallbacks(pasoMuestreo)
         handler.postDelayed(pasoMuestreo, MUESTRA_MS)
     }
@@ -521,62 +526,64 @@ class PorteroService : AccessibilityService() {
         empezarCierre()
     }
 
-    // ---------- Ficha con el volumen ----------
+    // ---------- Pase ----------
 
-    private var teclaPendiente = 0
-    private var momentoPendiente = 0L
-    private val aplicarPendiente = Runnable {
-        if (teclaPendiente != 0) ajustarVolumen(teclaPendiente)
-        teclaPendiente = 0
-    }
+    private val oyentePase: () -> Unit = { handler.post { alCambiarPase() } }
+    private val caducarPase = Runnable { alCambiarPase() }
 
-    override fun onKeyEvent(e: KeyEvent): Boolean {
-        if (e.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN && e.keyCode != KeyEvent.KEYCODE_VOLUME_UP) return false
-        val paquete = paqueteDelante ?: return false
-        if (!Ajustes.volumenFicha(this) || sesion != null) return false
-        if (Ajustes.modo(this, paquete) != Modo.ELEGIBLES) return false
-
-        if (e.action == KeyEvent.ACTION_DOWN) {
-            if (e.repeatCount > 0) {
-                // Mantener pulsado: volumen normal.
-                handler.removeCallbacks(aplicarPendiente)
-                teclaPendiente = 0
-                ajustarVolumen(e.keyCode)
-                return true
-            }
-            val ahora = SystemClock.uptimeMillis()
-            if (teclaPendiente != 0 && ahora - momentoPendiente < 400) {
-                handler.removeCallbacks(aplicarPendiente)
-                teclaPendiente = 0
-                Ficha.armar(this)
-                avisarFicha()
-                return true
-            }
-            teclaPendiente = e.keyCode
-            momentoPendiente = ahora
-            handler.postDelayed(aplicarPendiente, 400)
+    private fun alCambiarPase() {
+        handler.removeCallbacks(caducarPase)
+        if (Pase.activa()) handler.postDelayed(caducarPase, Pase.segundosRestantes() * 1000L + 300)
+        if (sesion == null) {
+            val modo = paqueteDelante?.let { Ajustes.modo(this, it) } ?: Modo.SIN_TOCAR
+            mostrarAyudas(modo)
         }
-        return true
     }
 
-    private fun ajustarVolumen(tecla: Int) {
-        val dir = if (tecla == KeyEvent.KEYCODE_VOLUME_DOWN) AudioManager.ADJUST_LOWER else AudioManager.ADJUST_RAISE
+    /** Activa o quita el botón de accesibilidad según la forma de activar el pase elegida. */
+    fun aplicarMetodoPase() {
+        val usarBoton = Ajustes.metodoPase(this) == "accesibilidad"
         try {
-            audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+            val info = serviceInfo ?: return
+            info.flags = if (usarBoton) {
+                info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON
+            } else {
+                info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON.inv()
+            }
+            serviceInfo = info
+            if (usarBoton) {
+                accessibilityButtonController.registerAccessibilityButtonCallback(botonAccesibilidad)
+            } else {
+                accessibilityButtonController.unregisterAccessibilityButtonCallback(botonAccesibilidad)
+            }
         } catch (_: Exception) {
         }
+        alCambiarPase()
     }
 
-    private fun avisarFicha() {
-        val texto = if (Ficha.activa()) "🎁 Ficha activada: el próximo anuncio se verá (${Ficha.segundosRestantes()} s)"
-        else "Ficha desactivada"
+    private val botonAccesibilidad = object : AccessibilityButtonController.AccessibilityButtonCallback() {
+        override fun onClicked(controller: AccessibilityButtonController) {
+            Pase.alternar(this@PorteroService)
+            avisarPase()
+        }
+    }
+
+    /** Llamado al pulsar «Activar pase» en la notificación. */
+    fun alActivarPaseDesdeNotificacion() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        }
+        avisarPase()
+    }
+
+    private fun avisarPase() {
+        val texto = if (Pase.activa()) "🎁 Pase activo: el próximo anuncio se verá (${Pase.segundosRestantes()} s)"
+        else "Pase cancelado"
         Toast.makeText(this, texto, Toast.LENGTH_SHORT).show()
         try {
             @Suppress("DEPRECATION")
             val v = getSystemService(VIBRATOR_SERVICE) as? Vibrator
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
-            }
+            v?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
         } catch (_: Exception) {
         }
     }

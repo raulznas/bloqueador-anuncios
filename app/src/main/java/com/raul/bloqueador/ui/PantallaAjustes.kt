@@ -1,6 +1,10 @@
 package com.raul.bloqueador.ui
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -13,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -38,18 +43,21 @@ import androidx.compose.ui.unit.dp
 import com.raul.bloqueador.Actualizador
 import com.raul.bloqueador.Ajustes
 import com.raul.bloqueador.Aprendizaje
+import com.raul.bloqueador.NotificacionPase
+import com.raul.bloqueador.PorteroService
 import kotlin.math.roundToInt
 
 @Composable
 fun PantallaAjustes(tema: String, alCambiarTema: (String) -> Unit, buscarActualizaciones: () -> Unit) {
     val c = LocalContext.current
-    var burbuja by remember { mutableStateOf(Ajustes.burbuja(c)) }
+    var metodo by remember { mutableStateOf(Ajustes.metodoPase(c)) }
+    var permisoNotis by remember { mutableStateOf(NotificacionPase.permitida(c)) }
+    val pedirPermiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permisoNotis = it }
     var dudaDejar by remember { mutableStateOf(Ajustes.dudaDejar(c)) }
     var preguntar by remember { mutableStateOf(Ajustes.preguntar(c)) }
-    var volumen by remember { mutableStateOf(Ajustes.volumenFicha(c)) }
     var confirmarBorrar by remember { mutableStateOf(false) }
     var silenciar by remember { mutableStateOf(Ajustes.silenciar(c)) }
-    var duracion by remember { mutableFloatStateOf(Ajustes.duracionFicha(c).toFloat()) }
+    var duracion by remember { mutableFloatStateOf(Ajustes.duracionPase(c).toFloat()) }
 
     Column(
         Modifier
@@ -85,34 +93,67 @@ fun PantallaAjustes(tema: String, alCambiarTema: (String) -> Unit, buscarActuali
         )
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Cabecera("Ficha (plan B)")
-        Interruptor(
-            titulo = "Doble pulsación de volumen",
-            texto = "En los juegos en modo Elegibles, pulsar dos veces rápido una tecla de volumen activa la ficha. Una pulsación sola cambia el volumen normal.",
-            activo = volumen,
-        ) { volumen = it; Ajustes.ponerVolumenFicha(c, it) }
-        Interruptor(
-            titulo = "Burbuja de ficha",
-            texto = "Muestra la burbuja 🎁 flotando en los juegos en modo Elegibles.",
-            activo = burbuja,
-        ) { burbuja = it; Ajustes.ponerBurbuja(c, it) }
-        ListItem(
-            headlineContent = { Text("Botón o gesto de accesibilidad") },
-            supportingContent = {
-                Text("En Accesibilidad → AdPass → «Acceso directo», elige el botón flotante o el gesto de dos dedos. Al usarlo se activa la ficha.")
-            },
-            leadingContent = { Icon(Icons.Outlined.TouchApp, contentDescription = null) },
-            modifier = Modifier.clickable { abrirAccesibilidad(c) },
+        Cabecera("Pase de recompensa (plan B)")
+        Text(
+            "El pase dice «el próximo anuncio lo quiero ver». Úsalo si AdPass aún no conoce un juego. Elige cómo activarlo:",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
+        listOf(
+            Triple("notificacion", "Notificación", "Un botón «Activar pase» en la notificación de AdPass mientras juegas."),
+            Triple("accesibilidad", "Botón de accesibilidad", "El botón flotante o el gesto de accesibilidad de Android."),
+            Triple("rapidos", "Ajustes rápidos", "Próximamente."),
+        ).forEach { (clave, nombre, desc) ->
+            val disponible = clave != "rapidos"
+            ListItem(
+                headlineContent = { Text(nombre) },
+                supportingContent = { Text(desc) },
+                leadingContent = { RadioButton(selected = metodo == clave, onClick = null, enabled = disponible) },
+                modifier = Modifier.selectable(
+                    selected = metodo == clave,
+                    enabled = disponible,
+                    role = Role.RadioButton,
+                    onClick = {
+                        metodo = clave
+                        Ajustes.ponerMetodoPase(c, clave)
+                        PorteroService.instancia?.aplicarMetodoPase()
+                        if (clave == "notificacion" && !NotificacionPase.permitida(c) && Build.VERSION.SDK_INT >= 33) {
+                            pedirPermiso.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                ),
+            )
+        }
+        if (metodo == "notificacion" && !permisoNotis) {
+            ListItem(
+                headlineContent = { Text("Falta permitir las notificaciones") },
+                supportingContent = { Text("Toca aquí para permitirlas; si no, no verás el botón.") },
+                leadingContent = { Icon(Icons.Outlined.NotificationsOff, contentDescription = null) },
+                modifier = Modifier.clickable {
+                    if (Build.VERSION.SDK_INT >= 33) pedirPermiso.launch(Manifest.permission.POST_NOTIFICATIONS)
+                },
+            )
+        }
+        if (metodo == "accesibilidad") {
+            ListItem(
+                headlineContent = { Text("Configurar el acceso directo") },
+                supportingContent = {
+                    Text("En Accesibilidad → AdPass → «Acceso directo a AdPass», elige el botón flotante o el gesto. Al usarlo dentro de un juego se activa el pase.")
+                },
+                leadingContent = { Icon(Icons.Outlined.TouchApp, contentDescription = null) },
+                modifier = Modifier.clickable { abrirAccesibilidad(c) },
+            )
+        }
         ListItem(
-            headlineContent = { Text("Duración de la ficha: ${duracion.roundToInt()} s") },
+            headlineContent = { Text("Duración del pase: ${duracion.roundToInt()} s") },
             supportingContent = {
                 Column {
-                    Text("Tiempo que tienes para pulsar el botón de recompensa después de activar la ficha.")
+                    Text("Tiempo que tienes para pulsar el botón de recompensa del juego después de activar el pase.")
                     Slider(
                         value = duracion,
                         onValueChange = { duracion = it },
-                        onValueChangeFinished = { Ajustes.ponerDuracionFicha(c, duracion.roundToInt()) },
+                        onValueChangeFinished = { Ajustes.ponerDuracionPase(c, duracion.roundToInt()) },
                         valueRange = 15f..90f,
                         steps = 4,
                     )

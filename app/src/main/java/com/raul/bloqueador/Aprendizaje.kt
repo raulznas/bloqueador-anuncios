@@ -12,7 +12,7 @@ import kotlin.math.ln
  *
  * Cada anuncio deja una "huella": un conjunto de rasgos (red, pantalla, palabras que
  * aparecen en el anuncio, si tocaste la pantalla justo antes, tiempo desde el anuncio
- * anterior...). Cuando sabemos qué era (usaste la ficha, pulsaste "Dejar verlo",
+ * anterior...). Cuando sabemos qué era (usaste el pase, pulsaste "Dejar verlo",
  * respondiste a la pregunta o lo corregiste en el registro) la huella queda etiquetada.
  *
  * Con las huellas etiquetadas se calcula, para cada anuncio nuevo, la probabilidad
